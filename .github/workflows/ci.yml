@@ -1,0 +1,118 @@
+name: CI
+
+# Runs on every pull request and on pushes to main. It never deploys: deployment is in deploy.yml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Server - lint & tests
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: server/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      # Tests start an isolated in-memory MongoDB (mongodb-memory-server), never a shared database.
+      - uses: actions/cache@v4
+        with:
+          path: server/node_modules/.cache/mongodb-memory-server
+          key: mongo-binary-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+      - run: npm test
+
+  client:
+    name: Client - lint, tests & build
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: client } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: client/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    needs: [server, client]
+    services:
+      mongo:
+        image: mongo:7
+        ports: ['27017:27017']
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok'" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: development
+      MONGODB_URI: mongodb://127.0.0.1:27017/teamflow_e2e
+      CLIENT_URL: http://localhost:5173
+      JWT_ACCESS_SECRET: ci-access-secret-ci-access-secret
+      JWT_REFRESH_SECRET: ci-refresh-secret-ci-refresh-secret
+      BILLING_SIMULATION: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix server
+      - run: npm ci --prefix client
+      - run: npx playwright install --with-deps chromium
+        working-directory: client
+      - run: npx playwright test
+        working-directory: client
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright-report, path: client/test-results, retention-days: 7 }
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      # Production dependencies only; fails on high or critical advisories.
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: server
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: client
+
+  docker:
+    name: Docker build & image scan
+    runs-on: ubuntu-latest
+    needs: [server, client]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with: { context: ., file: server/Dockerfile, load: true, tags: 'teamflow-api:ci', cache-from: 'type=gha', cache-to: 'type=gha,mode=max' }
+      - name: Build web image (production Nginx config)
+        uses: docker/build-push-action@v6
+        with: { context: ., file: client/Dockerfile, load: true, tags: 'teamflow-web:ci', build-args: 'NGINX_CONF=nginx/nginx.prod.conf', cache-from: 'type=gha', cache-to: 'type=gha,mode=max' }
+      - name: Validate production nginx config
+        run: |
+          docker run --rm --add-host api1:127.0.0.1 --add-host api2:127.0.0.1 \
+            -v "$PWD/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/nginx/proxy_params.conf:/etc/nginx/proxy_params.conf:ro" \
+            --entrypoint sh nginx:1.27-alpine -c "mkdir -p /etc/letsencrypt/live/teamflow && apk add -q openssl && openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=test -keyout /etc/letsencrypt/live/teamflow/privkey.pem -out /etc/letsencrypt/live/teamflow/fullchain.pem 2>/dev/null && nginx -t"
+      - name: Scan images (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with: { image-ref: 'teamflow-api:ci', severity: 'HIGH,CRITICAL', ignore-unfixed: true, exit-code: '1' }
+      - name: Scan web image (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with: { image-ref: 'teamflow-web:ci', severity: 'HIGH,CRITICAL', ignore-unfixed: true, exit-code: '1' }
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          IMAGE_REGISTRY=x TAG=x MONGO_USER=x MONGO_PASSWORD=x CLIENT_URL=https://x JWT_ACCESS_SECRET=x JWT_REFRESH_SECRET=x docker compose -f docker-compose.prod.yml config -q
