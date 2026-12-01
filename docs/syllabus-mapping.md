@@ -1,0 +1,94 @@
+# Syllabus mapping (24CSE0315)
+
+Where each unit's concepts are used in this project. Paths are relative to the repository root.
+
+## Unit 1: Web fundamentals
+
+| Concept | Where |
+|---|---|
+| HTML5, semantic landmarks, accessibility | `client/index.html`; `<header>/<nav>/<main>/<footer>` in `client/src/components/layout/Shell.jsx`, `PublicLayout.jsx`; skip-link, `aria-*`, `role="dialog"`, `role="progressbar"` in `components/ui/` |
+| CSS3 + Tailwind | `client/src/styles/index.css` (design tokens as CSS variables, dark/light theme, focus ring, reduced-motion); utility classes in components |
+| JavaScript ES6+ | arrow functions, destructuring, spread, template literals, modules, optional chaining everywhere, e.g. `client/src/utils/format.js` |
+| DOM events | `Modal.jsx` (Escape key, focus trap), `Dropdown.jsx` (outside click), `GlobalSearch` in `layout/TopbarParts.jsx` (Ctrl/Cmd+K), Kanban drag events in `pages/dashboard/WorkspaceDetail.jsx` |
+| Fetch API, Promises, async/await | `client/src/services/api.js` (single-flight token refresh promise, retry-once), all `services/*.js` on the server |
+| npm, Git | `package.json` in root, `server/`, `client/`; scripts; `.gitignore` keeps secrets out |
+
+## Unit 2: Node.js
+
+| Concept | Where |
+|---|---|
+| ES Modules | `"type": "module"` in both `package.json` files |
+| `fs`, `path` | `server/src/middleware/upload.js` (directory creation, magic-byte read, safe delete with `path.basename`), `routes/index.js` (safe file serving) |
+| `crypto` | `server/src/utils/crypto.js`: random tokens, SHA-256 hashing, AES-256-GCM, deterministic rollout bucket; `middleware/upload.js` random file names |
+| Events / `EventEmitter` | `server/src/utils/events.js`, emitted in `services/orgService.js`, consumed in `services/subscribers.js` |
+| Streams | `controllers/billingController.js`: `Readable.from` + Mongoose cursor piped to the response for CSV export |
+| Buffers | `middleware/upload.js` reads the first bytes of an upload into a `Buffer` and compares file signatures; Stripe webhook receives the raw `Buffer` body |
+| `http` | `server/src/server.js` creates the server with `http.createServer(app)` |
+| `process` | env access in `config/env.js`, `SIGTERM`/`SIGINT` graceful shutdown and `unhandledRejection` in `server.js` |
+| Error handling | `utils/AppError.js`, `utils/catchAsync.js`, `middleware/errorHandler.js` |
+
+### CommonJS vs ES Modules
+
+| | CommonJS | ES Modules (used here) |
+|---|---|---|
+| Syntax | `require()` / `module.exports` | `import` / `export` |
+| Loading | synchronous, dynamic | static (analysable, tree-shakeable); dynamic `import()` for lazy loading |
+| `this` at top level, `__dirname` | available | not available: use `import.meta.url` (see `middleware/upload.js`) |
+| File extension in imports | optional | required (`./x.js`) |
+| Top-level `await` | no | yes (used in `scripts/dev-db.js`, `loadtest.js`) |
+
+### Event loop, globals, REPL (short notes)
+
+- **Event loop**: Node runs JavaScript on one thread and delegates I/O (disk, network, MongoDB) to the system/libuv thread pool. Completed operations queue callbacks; each loop turn runs timers → pending I/O → `setImmediate` → close callbacks, with promise microtasks (`await` continuations) drained between steps. This is why the API stays responsive while awaiting MongoDB, and why CPU-heavy work (e.g. bcrypt with many rounds) would block every request: `bcryptjs` uses 12 rounds and runs asynchronously in chunks, while production hashing is limited to login/registration paths that are rate limited.
+- **Global objects**: `process`, `Buffer`, `setTimeout`/`setInterval`/`setImmediate`, `console`, `URL`, `fetch`, `structuredClone`, `globalThis`. (`require`, `module`, `__dirname` are CommonJS wrapper variables, not true globals.)
+- **REPL**: `node` with no arguments opens an interactive session, useful for experiments such as `await import('./src/utils/crypto.js')` or `crypto.randomBytes(48).toString('hex')` (how to generate secrets).
+
+## Unit 3: Frontend and debugging
+
+| Concept | Where |
+|---|---|
+| Tailwind | whole client |
+| JSON | request/response bodies; `JSON.stringify` of export metadata |
+| Reusable UI | `client/src/components/ui/*` |
+| ESLint | `client/eslint.config.js`, `server/eslint.config.js`; `npm run lint` |
+| Logging | Pino in `server/src/config/logger.js` (redaction), `pino-http` request logs with request ids in `app.js` |
+| Frontend testing | `client/tests/*.test.jsx` (Vitest + React Testing Library) |
+
+## Unit 4: Express and REST APIs
+
+| Concept | Where |
+|---|---|
+| CRUD, routing | `server/src/routes/*`, `controllers/*` |
+| Middleware | `server/src/middleware/*`: auth, tenant scope, roles, feature gate, metering, sanitiser, rate limit, CSRF, upload, errors |
+| JWT | `services/tokenService.js`, `middleware/auth.js` |
+| Validation | `validators/*` + `middleware/validate.js` |
+| RBAC | `requireRole`, `requireSuperAdmin` |
+| Multer | `middleware/upload.js` |
+| Postman | `docs/postman/` (generated by `scripts/generate-postman.mjs`, run with Newman) |
+
+## Unit 5: MongoDB and Mongoose
+
+See [database.md](database.md): schemas, validation, population, aggregation, referencing/embedding, compound/unique/TTL indexes, middleware, virtuals, statics, custom errors.
+
+## Unit 6: React
+
+| Concept | Where |
+|---|---|
+| JSX, components, props | all of `client/src` |
+| State, events, controlled forms | `pages/auth/Register.jsx`, `pages/dashboard/Team.jsx` (`InviteModal`) |
+| `useState`, `useEffect`, `useContext`, `useReducer`, `useMemo`, `useCallback`, `useRef` | `context/*.jsx` (`authReducer`, `orgReducer`, `toastReducer`), `hooks/*` |
+| Custom hooks | `hooks/useFetch.js` (race-safe loader), `usePagination`, `useDebounce`, `usePermissions` |
+| React Router: nested routes, route params, protected routes | `client/src/App.jsx`, `routes/guards.jsx` (`:orgId`, `:workspaceId`, `ProtectedRoute`, `RoleGuard`, `FeatureGuard`) |
+| Context API | `AuthContext`, `OrganisationContext`, `ThemeContext`, `NotificationContext` |
+| Conditional rendering, lists and keys | role-based navigation in `components/layout/AppLayout.jsx`; boards and tables with stable keys |
+| Lazy loading | `React.lazy` + `Suspense` per route in `App.jsx` |
+
+## Unit 7: Full-stack integration
+
+| Concept | Where |
+|---|---|
+| CORS | `server/src/app.js` (allow-list from `CLIENT_URL`, credentials) + Vite proxy for development |
+| Environment variables | `server/src/config/env.js`, `.env.example` files |
+| Auth flow | access token in memory, silent refresh, CSRF double-submit: `client/src/services/api.js`, `server/src/middleware/csrf.js` |
+| File upload | avatar/logo/attachments end to end (`Profile.jsx`, `OrgSettings.jsx`, `WorkspaceDetail.jsx` ↔ `middleware/upload.js`) |
+| CRUD, search, filters, pagination | every list page ↔ `utils/pagination.js` |

@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+**/.git
+**/*.log
+server/uploads
+server/uploads-test
+server/.dev-db
+client/playwright-report
+client/test-results
+backups
+docs
+.github

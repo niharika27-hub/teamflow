@@ -1,0 +1,90 @@
+# Production stack (single host, two API instances, HTTPS).
+# Required variables come from an env file that is NOT committed (see .env.production.example and docs/deployment.md):
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d
+name: teamflow
+
+x-api: &api
+  image: ${IMAGE_REGISTRY:?set IMAGE_REGISTRY}/teamflow-api:${TAG:?set TAG}
+  restart: unless-stopped
+  depends_on:
+    mongo: { condition: service_healthy }
+  environment: &api-env
+    NODE_ENV: production
+    PORT: 5000
+    MONGODB_URI: mongodb://${MONGO_USER:?set MONGO_USER}:${MONGO_PASSWORD:?set MONGO_PASSWORD}@mongo:27017/${MONGO_DB:-teamflow}?authSource=admin
+    CLIENT_URL: ${CLIENT_URL:?set CLIENT_URL}
+    JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+    JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
+    BILLING_SIMULATION: "false"
+    STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+    STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    STRIPE_PRO_PRICE_ID: ${STRIPE_PRO_PRICE_ID:-}
+    STRIPE_BUSINESS_PRICE_ID: ${STRIPE_BUSINESS_PRICE_ID:-}
+    PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
+    PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
+    PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
+    PAYPAL_ENV: ${PAYPAL_ENV:-live}
+    PAYPAL_CURRENCY: ${PAYPAL_CURRENCY:-USD}
+    PAYPAL_PRO_PRICE: ${PAYPAL_PRO_PRICE:-5.99}
+    PAYPAL_BUSINESS_PRICE: ${PAYPAL_BUSINESS_PRICE:-11.99}
+    BILLING_PROVIDER: ${BILLING_PROVIDER:-auto}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASS: ${SMTP_PASS:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+    SENTRY_DSN: ${SENTRY_DSN:-}
+  volumes:
+    - uploads:/app/uploads
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?set MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?set MONGO_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_USER}", "-p", "${MONGO_PASSWORD}", "--authenticationDatabase", "admin", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api1:
+    <<: *api
+  api2:
+    <<: *api
+
+  web:
+    image: ${IMAGE_REGISTRY}/teamflow-web:${TAG}
+    restart: unless-stopped
+    depends_on:
+      api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certs:/etc/letsencrypt:ro
+      - acme:/var/www/certbot:ro
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+  # Issues and renews the Let's Encrypt certificate (first issue: see docs/deployment.md).
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    volumes:
+      - certs:/etc/letsencrypt
+      - acme:/var/www/certbot
+    entrypoint: /bin/sh -c "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"
+
+volumes:
+  mongo_data:
+  uploads:
+  certs:
+  acme:

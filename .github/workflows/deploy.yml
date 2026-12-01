@@ -1,0 +1,103 @@
+name: Deploy
+
+# Publishes versioned images to GHCR and deploys them over SSH.
+# Triggered by pushing a version tag (v1.2.3) or manually. The "production" environment must be configured in
+# GitHub with required reviewers (approval gate) and its own secrets - see docs/deployment.md.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag to deploy (an already-published version). Leave empty to build from this ref.'
+        required: false
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  OWNER: ${{ github.repository_owner }}
+
+jobs:
+  test:
+    name: Re-run checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix server && npm run lint --prefix server && npm test --prefix server
+      - run: npm ci --prefix client && npm run lint --prefix client && npm test --prefix client
+
+  publish:
+    name: Build & publish images
+    runs-on: ubuntu-latest
+    needs: test
+    permissions: { contents: read, packages: write }
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then TAG="${{ inputs.tag }}"; elif [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; else TAG="sha-${GITHUB_SHA::8}"; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: '${{ env.REGISTRY }}', username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/teamflow-api:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: client/Dockerfile
+          build-args: NGINX_CONF=nginx/nginx.prod.conf
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/teamflow-web:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    needs: publish
+    # Protected environment: configure required reviewers in Settings > Environments > production.
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare SSH
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+      - name: Upload deployment files
+        run: |
+          scp -i ~/.ssh/id_deploy docker-compose.prod.yml scripts/deploy.sh scripts/backup.sh scripts/restore.sh \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:${{ vars.DEPLOY_PATH }}/"
+      - name: Roll out (rolling restart with automatic rollback)
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "cd '${{ vars.DEPLOY_PATH }}' && echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin && \
+             IMAGE_REGISTRY='${{ env.REGISTRY }}/${{ env.OWNER }}' bash deploy.sh '${{ needs.publish.outputs.tag }}'"
+      - name: Smoke tests
+        run: |
+          URL="${{ vars.PRODUCTION_URL }}"
+          curl -fsS --retry 5 --retry-delay 5 "$URL/healthz"
+          curl -fsS --retry 5 --retry-delay 5 "$URL/readyz"
+          curl -fsS "$URL/api/v1/plans" | grep -q '"success":true'
+          curl -fsS -o /dev/null "$URL/"
+      - name: Roll back if the smoke tests failed
+        if: failure()
+        run: |
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "cd '${{ vars.DEPLOY_PATH }}' && IMAGE_REGISTRY='${{ env.REGISTRY }}/${{ env.OWNER }}' bash deploy.sh --rollback"
