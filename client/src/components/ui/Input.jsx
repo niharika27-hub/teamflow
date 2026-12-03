@@ -39,7 +39,7 @@ export const Input = forwardRef(function Input({ label, error, hint, className, 
           <input ref={ref} id={fid} type={passwordVisible ? 'text' : 'password'} required={required} className={cn(base, 'h-9 pr-10', className)} {...aria(fid, error, hint)} {...props} />
           <button
             type="button"
-            aria-label={passwordVisible ? 'Hide Password' : 'Show Password'}
+            aria-label={passwordVisible ? 'Hide password' : 'Show password'}
             aria-pressed={passwordVisible}
             onClick={() => setPasswordVisible((visible) => !visible)}
             className="absolute inset-y-0 right-0 inline-flex w-9 items-center justify-center rounded-r-lg text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
