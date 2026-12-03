@@ -75,6 +75,15 @@ describe('accessibility basics', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Required');
     expect(input.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
   });
+  it('keeps passwords hidden until the visibility button is clicked', async () => {
+    renderApp(<Input label="Password" type="password" />);
+    const input = screen.getByLabelText('Password');
+    expect(input).toHaveAttribute('type', 'password');
+    await userEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(input).toHaveAttribute('type', 'text');
+    await userEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(input).toHaveAttribute('type', 'password');
+  });
   it('exposes progress as a progressbar', () => {
     renderApp(<ProgressBar label="Workspaces" used={2} limit={2} />);
     expect(screen.getByRole('progressbar', { name: 'Workspaces' })).toHaveAttribute('aria-valuenow', '100');

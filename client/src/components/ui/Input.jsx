@@ -1,4 +1,5 @@
-import { forwardRef, useId } from 'react';
+import { forwardRef, useId, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { cn } from './Button.jsx';
 
 const base =
@@ -27,12 +28,28 @@ const aria = (id, error, hint) => ({
   'aria-describedby': error ? `${id}-error` : hint ? `${id}-hint` : undefined,
 });
 
-export const Input = forwardRef(function Input({ label, error, hint, className, id, required, ...props }, ref) {
+export const Input = forwardRef(function Input({ label, error, hint, className, id, required, type = 'text', ...props }, ref) {
   const auto = useId();
   const fid = id || auto;
+  const [passwordVisible, setPasswordVisible] = useState(false);
   return (
     <Field label={label} error={error} hint={hint} id={fid} required={required}>
-      <input ref={ref} id={fid} required={required} className={cn(base, 'h-9', className)} {...aria(fid, error, hint)} {...props} />
+      {type === 'password' ? (
+        <div className="relative">
+          <input ref={ref} id={fid} type={passwordVisible ? 'text' : 'password'} required={required} className={cn(base, 'h-9 pr-10', className)} {...aria(fid, error, hint)} {...props} />
+          <button
+            type="button"
+            aria-label={passwordVisible ? 'Hide password' : 'Show password'}
+            aria-pressed={passwordVisible}
+            onClick={() => setPasswordVisible((visible) => !visible)}
+            className="absolute inset-y-0 right-0 inline-flex w-9 items-center justify-center rounded-r-lg text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+          >
+            {passwordVisible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+          </button>
+        </div>
+      ) : (
+        <input ref={ref} id={fid} type={type} required={required} className={cn(base, 'h-9', className)} {...aria(fid, error, hint)} {...props} />
+      )}
     </Field>
   );
 });
