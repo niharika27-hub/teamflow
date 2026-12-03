@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { User, AuthToken, Session } from '../models/index.js';
 import { AppError } from '../utils/AppError.js';
-import { sendVerificationEmail, sendPasswordResetEmail, sendLoginOtpEmail } from './emailService.js';
+import { assertEmailDeliveryAvailable, sendVerificationEmail, sendPasswordResetEmail, sendLoginOtpEmail } from './emailService.js';
 import { audit } from './auditService.js';
 import * as tokens from './tokenService.js';
 
@@ -39,24 +39,28 @@ export async function login({ email, password }, userAgent) {
   const valid = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
   if (!user || !valid) throw AppError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
   if (!user.isActive) throw AppError.forbidden('This account has been suspended', 'ACCOUNT_SUSPENDED');
-  if (!user.isEmailVerified) throw AppError.forbidden('Please verify your email before logging in', 'EMAIL_NOT_VERIFIED');
   return completeLogin(user, userAgent);
 }
 
 export async function requestLoginOtp(email) {
+  await assertEmailDeliveryAvailable();
   const user = await User.findByEmail(email);
-  if (!user || !user.isActive || !user.isEmailVerified) return;
+  if (!user || !user.isActive) return;
   const code = await AuthToken.issueCode(user._id, 'login_otp', 10);
   await sendLoginOtpEmail(user, code);
 }
 
 export async function loginWithOtp({ email, code }, userAgent) {
   const user = await User.findByEmail(email);
-  if (!user || !user.isActive || !user.isEmailVerified) {
+  if (!user || !user.isActive) {
     throw AppError.unauthorized('Invalid or expired sign-in code', 'OTP_INVALID');
   }
   const token = await AuthToken.consumeLoginCode(user._id, code);
   if (!token) throw AppError.unauthorized('Invalid or expired sign-in code', 'OTP_INVALID');
+  if (!user.isEmailVerified) {
+    user.isEmailVerified = true;
+    await user.save();
+  }
   return completeLogin(user, userAgent);
 }
 

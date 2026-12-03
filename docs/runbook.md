@@ -27,7 +27,8 @@ dc logs --since 1h api1 api2 | grep -c '"level":50'   # error-level log lines
 | API container restarts repeatedly | startup validation failed | `dc logs api1` shows `Missing required environment variables: …` |
 | Users get `429 RATE_LIMITED` | Nginx or API limiter | check `dc logs web`; raise limits only if traffic is legitimate |
 | Customers can't pay / plan not updating | webhook failing | Stripe dashboard → Webhooks → recent deliveries; `dc logs api1 | grep -i webhook`; confirm `STRIPE_WEBHOOK_SECRET`; failed events are stored as `billingevents.processingStatus = failed` and Stripe retries |
-| Verification / invite emails missing | SMTP not configured or rejected | in production, unsent mail is logged as `SMTP not configured`; set `SMTP_*`; check provider logs |
+| OTP email request returns 503 or no code arrives | SMTP is missing or rejected the message | Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` in the server environment; check provider logs. OTP codes are never shown in the app or development outbox. |
+| Verification / invite emails missing | SMTP not configured or rejected | Set `SMTP_*` in the server environment and check provider logs. |
 | Disk filling up | backups, uploads, Docker logs | `du -sh backups`; `docker system df`; adjust `RETENTION_DAYS` |
 | Memory growth | check `/metrics` (`memoryMb`) with the metrics token | `dc restart api1` then `api2` (one at a time) |
 

@@ -51,8 +51,9 @@ api.get('/files/logos/:name', publicFile('logos'));
 // Development-only mail outbox so verification / invitation flows work without SMTP (also used by e2e tests).
 if (!env.isProd) {
   api.get('/dev/outbox', catchAsync(async (req, res) => {
-    const items = req.query.to ? outbox.filter((m) => m.to === req.query.to) : outbox;
-    res.json({ success: true, data: { emails: items.slice(-20) } });
+    const items = (req.query.to ? outbox.filter((m) => m.to === req.query.to) : outbox)
+      .filter((m) => m.subject !== 'Your TeamFlow sign-in code');
+    res.json({ success: true, data: { emails: items.slice(-20), emailMode: env.smtp.host ? 'smtp' : 'development-outbox' } });
   }));
 }
 

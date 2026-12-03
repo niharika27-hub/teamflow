@@ -21,10 +21,10 @@ export default function Plans() {
   const [confirm, setConfirm] = useState(null); // plan being switched to
   const sub = useFetch(() => billingApi.subscription(currentId), [currentId, current?.plan]);
 
-  async function choose(plan, trial = false) {
-    setBusy(plan.slug + (trial ? ':trial' : ''));
+  async function choose(plan) {
+    setBusy(plan.slug);
     try {
-      const res = await billingApi.checkout(currentId, { plan: plan.slug, trial });
+      const res = await billingApi.checkout(currentId, { plan: plan.slug, trial: false });
       if (res.url) { window.location.assign(res.url); return; } // Hosted provider approval
       toast.success(res.simulated ? `Switched to ${plan.name} (simulated billing)` : res.updated ? 'Plan change submitted. It will apply in a moment.' : 'Subscription updated');
       await reload();
@@ -38,7 +38,6 @@ export default function Plans() {
   }
 
   const mode = sub.data?.billingMode;
-  const trialUsed = !!current?.trialEndsAt;
 
   return (
     <>
@@ -70,9 +69,6 @@ export default function Plans() {
                 onClick={() => (down ? setConfirm(p) : choose(p).catch(() => {}))}>
                 {down ? (p.slug === 'free' ? 'Downgrade to Free' : `Downgrade to ${p.name}`) : `Upgrade to ${p.name}`}
               </Button>
-              {!down && p.price > 0 && !trialUsed && current?.plan === 'free' && (
-                <Button className="w-full" variant="ghost" loading={busy === `${p.slug}:trial`} disabled={mode === 'unavailable' || !!busy} onClick={() => choose(p, true).catch(() => {})}>Start free trial</Button>
-              )}
             </div>
           );
         }}

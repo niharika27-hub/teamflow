@@ -1,12 +1,15 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { AppError } from '../utils/AppError.js';
 
-// In development/test (no SMTP configured) emails are captured here instead of being sent,
-// so verification and invitation flows can be exercised without a mail server.
+// In development/test, optional email delivery is captured so flows can be tested without SMTP.
 export const outbox = [];
 
 let transporter = null;
+const unavailableError = () =>
+  new AppError('Email delivery is temporarily unavailable. Please try again later.', 503, 'EMAIL_DELIVERY_FAILED');
+
 function getTransporter() {
   const { host, port, user, pass } = env.smtp;
   if (!host || env.isTest) return null;
@@ -34,13 +37,29 @@ export async function verifySmtp() {
   }
 }
 
-export async function sendEmail({ to, subject, text, link }) {
+export async function assertEmailDeliveryAvailable() {
+  const t = getTransporter();
+  if (!t) {
+    if (!env.isTest) throw unavailableError();
+    return;
+  }
+  try {
+    await t.verify();
+  } catch (err) {
+    logger.error({ err: err.message }, 'SMTP transport is unavailable');
+    throw unavailableError();
+  }
+}
+
+export async function sendEmail({ to, subject, text, link, required = false }) {
   const t = getTransporter();
   if (!t) {
     if (env.isProd) {
       logger.warn({ to, subject }, 'SMTP not configured; email not sent');
+      if (required) throw unavailableError();
       return;
     }
+    if (required && !env.isTest) throw unavailableError();
     outbox.push({ to, subject, text, link, at: new Date() });
     if (outbox.length > 200) outbox.shift();
     logger.info({ to, subject, link }, 'DEV email captured (no SMTP configured)');
@@ -49,8 +68,8 @@ export async function sendEmail({ to, subject, text, link }) {
   try {
     await t.sendMail({ from: env.smtp.from, to, subject, text });
   } catch (err) {
-    // Email failures must never break the request that triggered them.
     logger.error({ err: err.message, to }, 'Failed to send email');
+    if (required) throw unavailableError();
   }
 }
 
@@ -71,6 +90,7 @@ export const sendLoginOtpEmail = (user, code) =>
     to: user.email,
     subject: 'Your TeamFlow sign-in code',
     text: `Hi ${user.fullName},\n\nYour TeamFlow sign-in code is: ${code}\n\nIt expires in 10 minutes. If you did not request this code, you can ignore this email.`,
+    required: true,
   });
 
 export const sendInvitationEmail = ({ email, orgName, inviterName, token }) => {

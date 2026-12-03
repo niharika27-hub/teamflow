@@ -72,21 +72,23 @@ describe('Login form', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password');
   });
 
-  it('offers to resend the verification email when the account is unverified', async () => {
+  it('does not show an email verification prompt for account errors', async () => {
     const auth = makeAuth({ status: 'guest' });
-    auth.login.mockRejectedValue(new ApiError('Please verify your email before logging in', 403, 'EMAIL_NOT_VERIFIED'));
+    auth.login.mockRejectedValue(new ApiError('This account has been suspended', 403, 'ACCOUNT_SUSPENDED'));
     renderApp(<Login />, { auth });
     await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
     await userEvent.type(screen.getByLabelText('Password'), 'Passw0rdTest');
     await userEvent.click(screen.getByRole('button', { name: /log in/i }));
-    expect(await screen.findByRole('button', { name: /resend verification email/i })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account has been suspended');
+    expect(screen.queryByRole('button', { name: /resend verification email/i })).not.toBeInTheDocument();
   });
 
-  it('lets the user request an email code and sign in with it', async () => {
+  it('never displays the email code returned by a development outbox', async () => {
     const auth = makeAuth({ status: 'guest' });
     auth.loginWithOtp.mockResolvedValue({});
     authApi.requestLoginOtp.mockResolvedValue({});
     authApi.devOutbox.mockResolvedValue({
+      emailMode: 'development-outbox',
       emails: [{ subject: 'Your TeamFlow sign-in code', text: 'Your TeamFlow sign-in code is: 123456' }],
     });
     renderApp(<Login />, { auth });
@@ -94,13 +96,15 @@ describe('Login form', () => {
     await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Send sign-in code' }));
     await waitFor(() => expect(authApi.requestLoginOtp).toHaveBeenCalledWith('ada@example.com'));
-    expect(await screen.findByText('123456')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('a sign-in code has been sent');
+    expect(screen.queryByText(/Development sign-in code/)).not.toBeInTheDocument();
+    expect(screen.queryByText('123456')).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('6-digit sign-in code'), '123456');
     await userEvent.click(screen.getByRole('button', { name: 'Verify code and log in' }));
     await waitFor(() => expect(auth.loginWithOtp).toHaveBeenCalledWith({ email: 'ada@example.com', code: '123456' }));
   });
 
-  it('shows the development verification link when the email has not been verified', async () => {
+  it('does not require email verification before requesting an OTP', async () => {
     authApi.requestLoginOtp.mockResolvedValue({});
     authApi.devOutbox.mockResolvedValue({
       emails: [{ subject: 'Verify your TeamFlow email', link: 'http://localhost:5173/verify-email?token=verify-token' }],
@@ -109,9 +113,9 @@ describe('Login form', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Use email code' }));
     await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Send sign-in code' }));
-    expect(await screen.findByRole('link', { name: 'Open development verification link' }))
-      .toHaveAttribute('href', 'http://localhost:5173/verify-email?token=verify-token');
-    expect(screen.getByRole('button', { name: 'Resend verification email' })).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('a sign-in code has been sent');
+    expect(authApi.devOutbox).not.toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: 'Open development verification link' })).not.toBeInTheDocument();
   });
 });
 

@@ -89,7 +89,7 @@ sequenceDiagram
   B->>A: page reload → POST /auth/refresh restores the session
 ```
 
-Passwordless sign-in: `/auth/login/otp/request` emails a single-use six-digit code to an active, verified account. `/auth/login/otp/verify` consumes that code and starts the usual rotating session; requests return the same response whether or not an eligible account exists.
+Passwordless sign-in: `/auth/login/otp/request` emails a single-use six-digit code to an active account, whether or not its email is verified. `/auth/login/otp/verify` consumes that code, verifies the email address, and starts the usual rotating session. Requests return the same response whether or not an eligible account exists. Password login does not require email verification.
 
 ### Billing
 

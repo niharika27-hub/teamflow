@@ -1,129 +1,245 @@
 # TeamFlow
 
-A multi-tenant SaaS starter built on the MERN stack: organisations, teams with role-based access, workspaces and Kanban tasks, subscription plans with Stripe, usage metering with plan limits, audit logs, feature flags, a super-admin console, and production infrastructure (Docker, Nginx, CI/CD).
+TeamFlow is a multi-tenant team and project management application. It includes organisations, invitations, role-based access, workspaces, Kanban tasks, usage limits, subscription billing, audit logs, and platform administration.
 
-Built for *Back End Engineering-II (24CSE0315)*. **JavaScript only** (no TypeScript), ES modules throughout.
+The project is written in JavaScript with ES modules (no TypeScript). It was developed for **Back End Engineering-II (24CSE0315)**.
 
-> **Honest status:** see [docs/STATUS.md](docs/STATUS.md) for exactly what is implemented, what was verified (and how), and what needs external setup (real Stripe keys, SMTP, a server, a domain). Nothing in that file is marked "done" unless it was actually run.
+> **Project status:** See [docs/STATUS.md](docs/STATUS.md) for what is implemented, tested, and still needs external setup.
 
-## Stack
+## Contents
 
-| Layer | Technology |
+- [Features](#features)
+- [Technology stack](#technology-stack)
+- [Run locally](#run-locally)
+- [Configuration and API credentials](#configuration-and-api-credentials)
+- [Billing providers](#billing-providers)
+- [Docker](#docker)
+- [Commands and tests](#commands-and-tests)
+- [Roles and permissions](#roles-and-permissions)
+- [Project structure](#project-structure)
+- [Security](#security)
+- [Documentation](#documentation)
+- [Known limitations](#known-limitations)
+
+## Features
+
+- **Organisations and teams:** create an organisation, find invitations sent to your account, and join or decline them.
+- **Role-based access:** organisation owners, admins, and members have separate permissions.
+- **Work management:** workspaces, Kanban tasks, task assignments, file attachments, and organisation-wide search.
+- **Authentication:** password login does not require email verification; email OTP login, password reset, and optional email verification are also supported. A successful email OTP verifies the address. Two-step verification (2FA) is not part of the current auth flow.
+- **Plans and billing:** Free, Pro, and Business plans; usage and plan limits; trials; invoices; plan changes; and cancellation.
+- **Payment providers:** Stripe Checkout and Customer Portal, PayPal Subscriptions, signed webhooks, and a development-only billing simulator.
+- **Administration:** super-admin console, organisation and subscription management, feature flags, audit logs, and health information.
+- **Operations:** Docker Compose, Nginx, GitHub Actions workflows, database backup/restore scripts, and a Postman collection.
+
+## Technology stack
+
+| Area | Technologies |
 |---|---|
-| Frontend | React 19, Vite, React Router, Tailwind CSS v4, Lucide icons, Context API + `useReducer` |
-| Backend | Node.js 22, Express 5, Mongoose 9, JWT, bcrypt (`bcryptjs`), express-validator, Multer, Pino, Helmet |
-| Database | MongoDB |
-| Payments | Stripe (Checkout, Customer Portal, signed webhooks) + a dev-only billing simulator |
-| Tests | Jest + Supertest (API), Vitest + React Testing Library (UI), Playwright (end to end), Newman/Postman, autocannon (load) |
-| Ops | Docker, Docker Compose, Nginx, GitHub Actions, Let's Encrypt (certbot) |
+| Frontend | React 19, Vite 8, React Router 7, Tailwind CSS 4, Lucide icons |
+| Frontend state and requests | React Context, hooks, Fetch-based API client |
+| Backend | Node.js 22, Express 5, JavaScript ES modules |
+| Data and validation | MongoDB, Mongoose 9, express-validator |
+| Authentication and security | JWT, bcryptjs, Helmet, CORS, rate limiting, CSRF double-submit protection |
+| Email and uploads | Nodemailer, Multer, local disk storage with file type and signature checks |
+| Payments | Stripe Node SDK; PayPal REST Subscriptions API using Node's `fetch` |
+| Logging and monitoring | Pino, health/readiness endpoints, optional Sentry integration |
+| Tests | Jest, Supertest, Vitest, React Testing Library, Playwright, Postman/Newman, autocannon |
+| Delivery and hosting | Docker, Docker Compose, Nginx, GitHub Actions |
 
-## Quick start (no Docker)
+## Run locally
 
-Requirements: Node.js 22+, and MongoDB (local install, Atlas, or the bundled dev helper below).
+### Requirements
 
-```bash
-# 1. Install
-npm run install:all                       # installs server/ and client/
+- Node.js 22 or newer and npm
+- MongoDB (local MongoDB, MongoDB Atlas, or the development database helper)
 
-# 2. Configure the API
-cp server/.env.example server/.env        # then fill in the secrets (see below)
+### Install and configure
 
-# 3. Start MongoDB - pick ONE:
-#    a) your own mongod on 27017 (default MONGODB_URI in .env.example), or
-#    b) a throwaway local one:  npm --prefix server run dev:db   (prints its connection string)
+From the repository root:
 
-# 4. (optional) seed demo data and one account per role
-SEED_PASSWORD='ChooseAPassw0rd' npm run seed
-
-# 5. Run (two terminals)
-npm run dev:server                        # API on http://localhost:5000
-npm run dev:client                        # web on http://localhost:5173  (proxies /api to the API)
+```powershell
+npm run install:all
+Copy-Item server\.env.example server\.env
 ```
 
-Generate the two JWT secrets in `server/.env` with:
+Edit `server/.env` and set `MONGODB_URI`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`. Generate long random JWT secrets with:
 
-```bash
+```powershell
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-Set `BILLING_SIMULATION=true` to try plan upgrades without a payment provider (**development only**: the server forces it off in production). PayPal Sandbox can be enabled with `PAYPAL_*` values and `BILLING_PROVIDER=paypal`; do not commit credentials.
+Start MongoDB using either your own instance or the development helper:
 
-**No SMTP configured?** Emails (verification, invitations, reset links) are captured instead of sent. In development, the signup confirmation page shows the captured verification link; other messages can be read at `GET http://localhost:5000/api/v1/dev/outbox?to=you@example.com` or from the API log. That endpoint does not exist when `NODE_ENV=production`.
-
-### Seeded development accounts
-
-`npm run seed` creates (password = `SEED_PASSWORD`, or a random one printed once; it refuses to run in production):
-
-| Role | Email |
-|---|---|
-| Super admin | `superadmin@teamflow.dev` |
-| Organisation owner | `owner@teamflow.dev` |
-| Organisation admin | `admin@teamflow.dev` |
-| Organisation member | `member@teamflow.dev` |
-
-All three non-admin users belong to the *Demo Org* (Pro plan) with sample workspaces and tasks.
-
-## Quick start (Docker)
-
-```bash
-docker compose up --build        # http://localhost:8080
+```powershell
+npm --prefix server run dev:db
 ```
 
-Starts MongoDB, the API and Nginx (serving the React build and proxying `/api`). Local-only default secrets are baked into `docker-compose.yml`; the billing simulator is on. Seed inside the container with
-`docker compose exec api node scripts/seed.js`.
-> The Compose files were validated with `docker compose config`, but the images were **not built or run** in the environment where this project was developed (Docker daemon unavailable). See [docs/STATUS.md](docs/STATUS.md).
+### Start the app
 
-## Commands
+Run each command in its own terminal:
+
+```powershell
+npm run dev:server
+```
+
+```powershell
+npm run dev:client
+```
+
+The API is available at `http://localhost:5000`; the web client is at `http://localhost:5173`.
+
+### Optional demo data
+
+To seed sample organisations, workspaces, tasks, and role-based accounts, set a local seed password and run the seed script:
+
+```powershell
+$env:SEED_PASSWORD = "Use-A-Local-Development-Password"
+npm run seed
+```
+
+The seed script refuses to run in production. It creates `superadmin@teamflow.dev`, `owner@teamflow.dev`, `admin@teamflow.dev`, and `member@teamflow.dev`; the three organisation accounts belong to the Demo Org.
+
+## Configuration and API credentials
+
+All server-side configuration belongs in the ignored `server/.env` file or in the deployment environment. **Never paste real credentials into source code, the README, the frontend, or Git.** The client only needs `VITE_API_URL`; provider secrets must remain server-side.
+
+### Required server settings
+
+| Variable | Purpose |
+|---|---|
+| `MONGODB_URI` | MongoDB connection string |
+| `JWT_ACCESS_SECRET` | Signs short-lived access tokens |
+| `JWT_REFRESH_SECRET` | Signs refresh tokens; use a different random value from the access secret |
+
+### General and optional settings
+
+| Variable(s) | Purpose |
+|---|---|
+| `NODE_ENV`, `PORT`, `CLIENT_URL` | Runtime environment, API port, and allowed/returning frontend origin |
+| `JWT_ACCESS_EXPIRY`, `REFRESH_DAYS` | Access-token lifetime and refresh-session lifetime |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Email verification, invitations, password reset, and sign-in OTP delivery |
+| `BILLING_PROVIDER`, `BILLING_SIMULATION`, `TRIAL_DAYS` | Select billing provider, enable the development simulator, and configure trial duration |
+| `AUTH_RATE_LIMIT_MAX`, `SENSITIVE_RATE_LIMIT_MAX`, `GLOBAL_RATE_LIMIT_MAX` | Tune authentication, sensitive-action, and general API rate limits |
+| `LOG_LEVEL`, `UPLOAD_DIR` | Set Pino log verbosity and the local upload directory |
+| `METRICS_TOKEN` | Protects production metrics access |
+| `SENTRY_DSN` | Optional Sentry reporting |
+| `VITE_API_URL` | Frontend API base URL; set in `client/.env` if the default differs |
+| `SEED_PASSWORD` | Optional password for local seed accounts |
+| `BCRYPT_ROUNDS` | Password-hash work factor; defaults to 12. Tests lower it to speed up execution. |
+| `BASE_URL`, `DURATION`, `CONNECTIONS` | Optional load-test target and autocannon run settings |
+
+When SMTP is not configured in development, non-OTP emails are captured in the development outbox at `/api/v1/dev/outbox`. Email OTP login requires a working SMTP configuration; OTP codes are never exposed in the app or the development outbox.
+
+### Provider credentials and settings
+
+These are **variable names only**; put actual values in `server/.env` or your secret manager.
+
+| Provider | Variables | What they are used for |
+|---|---|---|
+| Stripe | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `STRIPE_BUSINESS_PRICE_ID` | Server API access, signed webhook verification, and recurring Pro/Business prices |
+| PayPal | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID` | OAuth/API access and verification of PayPal webhook events |
+| PayPal settings | `PAYPAL_ENV`, `PAYPAL_CURRENCY`, `PAYPAL_PRO_PRICE`, `PAYPAL_BUSINESS_PRICE` | Select `sandbox` or `live`, currency, and monthly subscription prices |
+
+The current PayPal Sandbox defaults are **USD $5.99/month for Pro** and **USD $11.99/month for Business**. The regular plans stored in TeamFlow remain priced in INR; PayPal has its own currency and prices.
+
+`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and `REDIS_URL` are present as future integration settings, but Cloudinary and Redis are not currently used by the application.
+
+## Billing providers
+
+Set `BILLING_PROVIDER` to:
+
+| Value | Behavior |
+|---|---|
+| `auto` | Use Stripe when configured; otherwise PayPal when configured; otherwise use the development simulator if enabled |
+| `stripe` | Use Stripe |
+| `paypal` | Use PayPal |
+| `simulator` | Apply plan changes locally without taking payment; requires `BILLING_SIMULATION=true` and is development only |
+
+For PayPal Sandbox, configure the PayPal variables in `server/.env`, set `PAYPAL_ENV=sandbox` and `BILLING_PROVIDER=paypal`, then restart the API. TeamFlow creates and activates the PayPal product plans on the first checkout. Register a PayPal webhook for `/api/v1/billing/paypal/webhook` and set `PAYPAL_WEBHOOK_ID` to receive subscription and payment updates. A local PayPal webhook requires a publicly reachable HTTPS tunnel; PayPal cannot deliver webhooks directly to `localhost`.
+
+Stripe uses `/api/v1/billing/webhook`. Production billing requires production credentials and a publicly reachable HTTPS webhook endpoint. Never enable the development simulator in production.
+
+## Docker
+
+For a local Docker Compose environment:
+
+```powershell
+docker compose up --build
+```
+
+Open `http://localhost:8080`. Compose starts MongoDB, the API, and Nginx serving the built client and proxying API requests. Development Compose uses local-only defaults and the billing simulator; do not use those defaults for production. See [docs/deployment.md](docs/deployment.md) for production setup.
+
+## Commands and tests
+
+Run these commands from the repository root:
 
 | Task | Command |
 |---|---|
-| API tests (70) | `npm --prefix server test` |
-| UI tests (64) | `npm --prefix client test` |
-| End-to-end journey | `npm --prefix client run test:e2e` (starts API + Vite if not running) |
-| Lint | `npm run lint` |
-| Production build | `npm --prefix client run build` |
-| Load test | `GLOBAL_RATE_LIMIT_MAX=1000000 BILLING_SIMULATION=true npm --prefix server start` then `npm --prefix server run loadtest` |
-| Postman collection | import `docs/postman/TeamFlow.postman_collection.json`; regenerate with `node scripts/generate-postman.mjs`; CLI: `npx newman run docs/postman/TeamFlow.postman_collection.json` |
+| Install client and server dependencies | `npm run install:all` |
+| Run all tests | `npm test` |
+| Server/API tests | `npm --prefix server test` |
+| Client/UI tests | `npm --prefix client test` |
+| Browser end-to-end journey | `npm --prefix client run test:e2e` |
+| Lint the project | `npm run lint` |
+| Build the client for production | `npm --prefix client run build` |
+| Run the API load test | `npm --prefix server run loadtest` |
+| Run the API with the development database helper | `npm --prefix server run dev:db` |
 
-Tests use an isolated in-memory MongoDB (`mongodb-memory-server`); they never touch your development database.
+The current suites contain 72 server tests and 66 client tests. API tests use an isolated in-memory MongoDB and do not touch your development database.
 
-## Roles
+Import `docs/postman/TeamFlow.postman_collection.json` into Postman. Regenerate it with `node scripts/generate-postman.mjs`, or run it with Newman:
 
-| | Member | Admin | Owner | Super admin |
-|---|:-:|:-:|:-:|:-:|
-| View org, team, workspaces, create & work on tasks | ✓ | ✓ | ✓ | |
-| Edit/delete any task | own or assigned | ✓ | ✓ | |
-| Invite members, manage ordinary members, workspaces, settings, usage | | ✓ | ✓ | |
-| Change roles, billing, transfer ownership, delete organisation | | | ✓ | |
-| Platform console (all users/orgs/subscriptions, flags, audit, health) | | | | ✓ |
-
-Permissions are enforced by API middleware (`server/src/middleware/orgContext.js`); the UI only hides controls.
-
-## Project layout
-
+```powershell
+npx newman run docs/postman/TeamFlow.postman_collection.json
 ```
-client/   React app (components/ui, components/layout, pages, context, hooks, services, routes) + tests + e2e
-server/   Express API (config, models, services, controllers, routes, middleware, validators, jobs) + tests + scripts
-nginx/    Nginx configs (dev/staging and production HTTPS)
-scripts/  deploy.sh, backup.sh, restore.sh, generate-postman.mjs
-docs/     architecture, API, database, deployment, runbook, rollback, syllabus mapping, testing/performance, status
-.github/  CI and deploy workflows
+
+## Roles and permissions
+
+| Capability | Member | Admin | Owner | Super admin |
+|---|:---:|:---:|:---:|:---:|
+| View organisation, team, workspaces, and tasks | Yes | Yes | Yes | |
+| Edit/delete tasks | Own or assigned | Yes | Yes | |
+| Manage members, workspaces, settings, and usage | | Yes | Yes | |
+| Manage billing, roles, ownership, or delete organisation | | | Yes | |
+| Platform-wide users, organisations, subscriptions, flags, and audit | | | | Yes |
+
+Permissions are enforced by API middleware, not just by hiding frontend controls.
+
+## Project structure
+
+```text
+client/   React application, UI, pages, state, API client, unit and end-to-end tests
+server/   Express API, models, services, controllers, routes, middleware, tests and scripts
+docs/     API, architecture, database, deployment, testing, runbook, rollback and status docs
+nginx/    Development and production Nginx configuration
+scripts/  Deployment, backup, restore and Postman generation
+.github/  CI and deployment workflows
 ```
+
+## Security
+
+- Passwords are bcrypt-hashed. Email OTPs are single-use, expire after 10 minutes, and have an attempt limit.
+- Access tokens are short-lived and held in browser memory; refresh tokens are rotated, stored as hashes, and sent in HttpOnly cookies with CSRF protection.
+- Requests are validated, rate limited, and sanitized. Organisation resources are scoped to the caller's membership.
+- Stripe and PayPal webhooks are verified and processed idempotently.
+- Uploads are type-, size-, and file-signature-checked, then stored under random names.
+- `.env` files are git-ignored. Keep production credentials in a secret manager or protected deployment environment.
 
 ## Documentation
 
-- [Status: what is done / verified / not done](docs/STATUS.md)
-- [Architecture & diagrams](docs/architecture.md)
+- [Project status and verification](docs/STATUS.md)
+- [Architecture and diagrams](docs/architecture.md)
 - [REST API reference](docs/API.md) · [Postman collection](docs/postman/)
 - [Database design](docs/database.md)
-- [Deployment](docs/deployment.md) · [Runbook](docs/runbook.md) · [Rollback](docs/rollback.md)
-- [Testing & measured performance](docs/testing-and-performance.md)
-- [Syllabus mapping (with file references)](docs/syllabus-mapping.md)
+- [Deployment guide](docs/deployment.md)
+- [Runbook](docs/runbook.md) · [Rollback guide](docs/rollback.md)
+- [Testing and performance](docs/testing-and-performance.md)
+- [Course syllabus mapping](docs/syllabus-mapping.md)
 
-## Security notes
+## Known limitations
 
-Passwords are bcrypt-hashed; email sign-in codes are single-use and expire after 10 minutes; access tokens (15 min) live only in browser memory; refresh tokens are rotated, stored hashed server-side, and sent as HttpOnly cookies protected by a CSRF double-submit token; reuse of an old refresh token revokes all sessions. Requests are validated, NoSQL-operator keys stripped, rate limited, and every organisation resource is checked against the caller's membership (non-members receive 404). Stripe webhooks verify signatures against the raw body and are idempotent. Uploads are type-, size- and magic-byte-checked and stored under random names. Secrets are only read from environment variables; `.env` files are git-ignored.
-
-## Known gaps
-
-Cloudinary storage, Redis caching/background jobs and email alerting are not implemented (local disk storage on a Docker volume is used; jobs run in-process). Details in [docs/STATUS.md](docs/STATUS.md).
+- Without SMTP, non-OTP email is captured in the development outbox rather than delivered. Email OTP login requires SMTP and will report an email delivery error if it is unavailable.
+- A real Stripe or PayPal transaction requires provider credentials and webhook configuration; PayPal Sandbox unit/integration behavior is mocked in automated tests.
+- File uploads use local disk storage; Cloudinary and Redis are not active integrations.
+- Jobs run in-process. Production deployment, live payment flows, and external monitoring require the setup described in [docs/STATUS.md](docs/STATUS.md).

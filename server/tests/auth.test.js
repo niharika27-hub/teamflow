@@ -44,16 +44,17 @@ describe('registration', () => {
 });
 
 describe('email verification & login', () => {
-  it('refuses login until the email is verified, then allows it (token is single use)', async () => {
+  it('allows password login before email verification and keeps verification tokens single use', async () => {
     const body = reg();
     await api().post('/api/v1/auth/register').send(body).expect(201);
-    const denied = await api().post('/api/v1/auth/login').send({ email: body.email, password: PASSWORD }).expect(403);
-    expect(denied.body.code).toBe('EMAIL_NOT_VERIFIED');
+    await api().post('/api/v1/auth/login').send({ email: body.email, password: PASSWORD }).expect(200);
+    expect((await User.findByEmail(body.email)).isEmailVerified).toBe(false);
 
     const token = new URL(outbox.at(-1).link).searchParams.get('token');
     await api().post('/api/v1/auth/verify-email').send({ token }).expect(200);
     await api().post('/api/v1/auth/verify-email').send({ token }).expect(400); // already used
     await api().post('/api/v1/auth/login').send({ email: body.email, password: PASSWORD }).expect(200);
+    expect((await User.findByEmail(body.email)).isEmailVerified).toBe(true);
   });
 
   it('returns 401 for invalid credentials without revealing which part was wrong', async () => {
@@ -169,12 +170,48 @@ describe('email sign-in codes', () => {
     await api().post('/api/v1/auth/login/otp/verify').send({ email: u.email, code }).expect(401);
   });
 
-  it('does not send a sign-in code to an unverified account', async () => {
+  it('allows an unverified account to sign in with OTP and verifies its email', async () => {
     const body = reg();
     await api().post('/api/v1/auth/register').send(body).expect(201);
-    const before = outbox.length;
+    expect((await User.findByEmail(body.email)).isEmailVerified).toBe(false);
     await api().post('/api/v1/auth/login/otp/request').send({ email: body.email }).expect(200);
-    expect(outbox).toHaveLength(before);
+    const message = outbox.findLast((item) => item.subject === 'Your TeamFlow sign-in code');
+    expect(message.to).toBe(body.email);
+    const code = message.text.match(/\b\d{6}\b/)[0];
+    await api().post('/api/v1/auth/login/otp/verify').send({ email: body.email, code }).expect(200);
+    expect((await User.findByEmail(body.email)).isEmailVerified).toBe(true);
+  });
+
+  it('reports when OTP email delivery is not configured outside tests', async () => {
+    const u = await createUser();
+    const previousNodeEnv = process.env.NODE_ENV;
+    const previousSmtpHost = process.env.SMTP_HOST;
+    process.env.SMTP_HOST = '';
+    try {
+      for (const nodeEnv of ['development', 'production']) {
+        process.env.NODE_ENV = nodeEnv;
+        const [known, unknown] = await Promise.all([
+          api().post('/api/v1/auth/login/otp/request').send({ email: u.email }),
+          api().post('/api/v1/auth/login/otp/request').send({ email: uniqueEmail('unknown') }),
+        ]);
+        expect(known.status).toBe(503);
+        expect(known.body.code).toBe('EMAIL_DELIVERY_FAILED');
+        expect(known.body).toEqual(unknown.body);
+      }
+    } finally {
+      process.env.NODE_ENV = previousNodeEnv;
+      if (previousSmtpHost === undefined) delete process.env.SMTP_HOST;
+      else process.env.SMTP_HOST = previousSmtpHost;
+    }
+  });
+
+  it('does not expose sign-in codes through the development outbox route', async () => {
+    const u = await createUser();
+    await api().post('/api/v1/auth/login/otp/request').send({ email: u.email }).expect(200);
+    const response = await api().get('/api/v1/dev/outbox').query({ to: u.email }).expect(200);
+    expect(response.body.data.emails).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ subject: 'Your TeamFlow sign-in code' }),
+    ]));
   });
 
   it('invalidates an OTP after five incorrect attempts', async () => {

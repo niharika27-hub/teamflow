@@ -36,7 +36,7 @@ export const login = catchAsync(async (req, res) => {
 
 export const requestLoginOtp = catchAsync(async (req, res) => {
   await auth.requestLoginOtp(req.body.email);
-  ok(res, {}, 'If an active, verified account exists for that email, a sign-in code has been sent');
+  ok(res, {}, 'If an active account exists for that email, a sign-in code has been sent');
 });
 
 export const verifyLoginOtp = catchAsync(async (req, res) => {

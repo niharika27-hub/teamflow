@@ -43,7 +43,7 @@ Also: Pino structured logging with redaction, request ids, `/healthz`, `/readyz`
 |---|---|
 | **Stripe test mode** | Not verified end to end. The code path (Checkout, Portal, webhook signature + idempotency, sync, failure handling) is covered by signed-payload tests, but no real Stripe account was available. Set `STRIPE_*` variables, create two recurring Prices, register `/api/v1/billing/webhook` (or use `stripe listen`), then run the e2e with `E2E_STRIPE=1`. |
 | **PayPal Sandbox** | Checkout, approval confirmation, signature verification, subscription synchronization, and webhook idempotency are covered with mocked API tests. A real Sandbox transaction still requires rotated credentials in the ignored `server/.env` and a configured webhook ID. |
-| **SMTP email** | Not verified with a real provider. Without SMTP, emails are captured in development. Set `SMTP_*`. |
+| **SMTP email** | Not verified with a real provider. Without SMTP, non-OTP emails are captured in development; email OTP login requires a working SMTP provider. Set `SMTP_*`. |
 | **Sentry / UptimeRobot** | Sentry hook is wired and a no-op without `SENTRY_DSN` (not verified against a real project). UptimeRobot: point a monitor at `/healthz` and `/readyz`. |
 | **Production deployment, HTTPS, CI/CD run, rollback demonstration, backup restore test** | Scripts, workflows and docs are written; **none of these has been executed.** They need a server, a domain, a GitHub repository with a protected `production` environment and secrets. The deploy workflow has never run. |
 

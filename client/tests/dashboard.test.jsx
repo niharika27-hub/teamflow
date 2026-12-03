@@ -154,6 +154,7 @@ describe('Plans page (subscription upgrade prompts)', () => {
     expect(await screen.findByRole('button', { name: 'Upgrade to Pro' })).toBeInTheDocument();
     expect(await screen.findByText(/Development billing simulator/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Current plan' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Start free trial' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Upgrade to Pro' }));
     await waitFor(() => expect(billingApi.checkout).toHaveBeenCalledWith('org1', { plan: 'pro', trial: false }));
     await waitFor(() => expect(notif.toast.success).toHaveBeenCalled());
