@@ -14,6 +14,7 @@ vi.mock('../src/services/endpoints.js', () => ({
     devOutbox: vi.fn().mockResolvedValue({ emails: [] }),
     resendVerification: vi.fn(),
     requestLoginOtp: vi.fn(),
+    forgot: vi.fn(),
   },
 }));
 
@@ -23,6 +24,23 @@ describe('Login form', () => {
   it('offers email-code sign-in from the forgot-password page', () => {
     renderApp(<ForgotPassword />, { auth: makeAuth({ status: 'guest' }) });
     expect(screen.getByRole('link', { name: 'Sign in with an email code' })).toHaveAttribute('href', '/login');
+  });
+
+  it('validates the email and shows the development reset link when captured', async () => {
+    authApi.forgot.mockResolvedValue({});
+    authApi.devOutbox.mockResolvedValue({
+      emails: [{ subject: 'Reset your TeamFlow password', link: 'http://localhost:5173/reset-password?token=reset-token' }],
+    });
+    renderApp(<ForgotPassword />, { auth: makeAuth({ status: 'guest' }) });
+    await userEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByText('Enter a valid email address')).toBeInTheDocument();
+    expect(authApi.forgot).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText('Email'), 'Ada@Example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await waitFor(() => expect(authApi.forgot).toHaveBeenCalledWith('ada@example.com'));
+    expect(await screen.findByRole('link', { name: 'Open development reset link' }))
+      .toHaveAttribute('href', 'http://localhost:5173/reset-password?token=reset-token');
   });
 
   it('shows validation messages and does not call the API when fields are empty', async () => {

@@ -34,7 +34,7 @@ export const env = {
       port: num(process.env.SMTP_PORT, 587),
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
-      from: process.env.SMTP_FROM || 'TeamFlow <no-reply@teamflow.local>',
+      from: process.env.SMTP_FROM || process.env.SMTP_USER || 'TeamFlow <no-reply@teamflow.local>',
     };
   },
   get stripe() {

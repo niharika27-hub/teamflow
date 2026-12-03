@@ -177,7 +177,7 @@ export default function Login() {
           <Input label="Email" type="email" autoComplete="email" value={values.email} onChange={set('email')} error={errors.email} />
           <Input label="Password" type="password" autoComplete="current-password" value={values.password} onChange={set('password')} error={errors.password} />
           <div className="flex items-center justify-between text-sm">
-            <Link to="/forgot-password" className="text-muted hover:text-fg">Forgot password?</Link>
+            <Link to="/forgot-password" state={{ email: values.email.trim() }} className="text-muted hover:text-fg">Forgot password?</Link>
             <button type="button" onClick={() => { setLoginMethod('otp'); setFormError(null); }} className="font-medium text-accent hover:underline">Use email code</button>
           </div>
           <Button type="submit" className="w-full" loading={busy}>Log in</Button>

@@ -9,7 +9,7 @@ export const outbox = [];
 let transporter = null;
 function getTransporter() {
   const { host, port, user, pass } = env.smtp;
-  if (!host) return null;
+  if (!host || env.isTest) return null;
   if (!transporter) {
     transporter = nodemailer.createTransport({ host, port, secure: port === 465, auth: user ? { user, pass } : undefined });
   }
@@ -36,7 +36,7 @@ export async function sendEmail({ to, subject, text, link }) {
   }
 }
 
-const url = (path, token) => `${env.clientUrl}${path}?token=${token}`;
+const url = (path, token) => `${env.clientUrl.split(',')[0].trim().replace(/\/$/, '')}${path}?token=${token}`;
 
 export const sendVerificationEmail = (user, token) => {
   const link = url('/verify-email', token);
