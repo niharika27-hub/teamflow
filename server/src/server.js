@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { Plan, FeatureFlag } from './models/index.js';
 import { startJobs, stopJobs } from './jobs/index.js';
 import { initMonitoring } from './services/monitoring.js';
+import { verifySmtp } from './services/emailService.js';
 import './services/subscribers.js';
 
 async function main() {
@@ -18,6 +19,8 @@ async function main() {
   const server = http.createServer(createApp());
   server.listen(env.port, () => logger.info(`TeamFlow API listening on :${env.port} (${env.nodeEnv})`));
   startJobs();
+  // Non-blocking: reports whether the mail server login works, never stops the API from starting.
+  if (!env.isTest) verifySmtp();
 
   // Graceful shutdown: stop accepting requests, finish in-flight ones, close the DB.
   let closing = false;

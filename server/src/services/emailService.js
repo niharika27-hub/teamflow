@@ -16,6 +16,24 @@ function getTransporter() {
   return transporter;
 }
 
+// Checks the SMTP login once at startup so a wrong host/user/password is reported immediately
+// instead of only appearing when the first user signs up.
+export async function verifySmtp() {
+  const t = getTransporter();
+  if (!t) {
+    logger.warn('SMTP not configured; emails will be captured (dev) or skipped (prod), not sent');
+    return false;
+  }
+  try {
+    await t.verify();
+    logger.info({ host: env.smtp.host, port: env.smtp.port }, 'SMTP connection OK; emails will be sent');
+    return true;
+  } catch (err) {
+    logger.error({ err: err.message, host: env.smtp.host, port: env.smtp.port }, 'SMTP connection FAILED; check SMTP_* values in server/.env');
+    return false;
+  }
+}
+
 export async function sendEmail({ to, subject, text, link }) {
   const t = getTransporter();
   if (!t) {
