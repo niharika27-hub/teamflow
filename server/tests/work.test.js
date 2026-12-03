@@ -152,16 +152,15 @@ describe('subscription limits and quota enforcement', () => {
 });
 
 describe('feature gating and flags', () => {
-  it('returns 403 FEATURE_UNAVAILABLE for audit logs/export on the free plan and allows them on pro', async () => {
+  it('allows audit logs on the free plan, gates export to pro+, and honours flags', async () => {
     const { owner, org } = await ctx();
-    const denied = await api().get(`${O}/${org.id}/audit-logs`).set(auth(owner.token)).expect(403);
-    expect(denied.body.code).toBe('FEATURE_UNAVAILABLE');
-    expect(denied.body.errors[0].upgrade).toBe(true);
-    await api().get(`${O}/${org.id}/usage/export`).set(auth(owner.token)).expect(403);
-
-    await Organisation.updateOne({ _id: org.id }, { plan: 'pro' });
     const logs = await api().get(`${O}/${org.id}/audit-logs?action=organisation.create`).set(auth(owner.token)).expect(200);
     expect(logs.body.data.items.length).toBe(1);
+    const denied = await api().get(`${O}/${org.id}/usage/export`).set(auth(owner.token)).expect(403);
+    expect(denied.body.code).toBe('FEATURE_UNAVAILABLE');
+    expect(denied.body.errors[0].upgrade).toBe(true);
+
+    await Organisation.updateOne({ _id: org.id }, { plan: 'pro' });
     const csv = await api().get(`${O}/${org.id}/export/tasks`).set(auth(owner.token)).expect(200);
     expect(csv.headers['content-type']).toMatch(/text\/csv/);
     expect(csv.text.split('\n')[0]).toBe('title,status,priority,dueDate,createdAt');

@@ -5,7 +5,7 @@ export const DEFAULT_PLANS = [
   {
     name: 'Free', slug: 'free', price: 0, currency: 'INR', stripePriceId: null,
     limits: { members: 3, workspaces: 2, activeTasks: 50, apiRequests: 1000, storageMb: 50 },
-    features: { analytics: 'basic', auditLogs: false, dataExport: false },
+    features: { analytics: 'basic', auditLogs: true, dataExport: false },
   },
   {
     name: 'Pro', slug: 'pro', price: 499, currency: 'INR', stripePriceId: null,

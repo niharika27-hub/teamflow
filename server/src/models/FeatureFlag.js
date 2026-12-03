@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 export const DEFAULT_FLAGS = [
   { key: 'advanced_analytics', description: 'Advanced usage analytics', enabled: true, enabledForPlans: ['pro', 'business'], rolloutPercentage: 100 },
   { key: 'data_export', description: 'CSV data export', enabled: true, enabledForPlans: ['pro', 'business'], rolloutPercentage: 100 },
-  { key: 'audit_logs', description: 'Organisation audit logs', enabled: true, enabledForPlans: ['pro', 'business'], rolloutPercentage: 100 },
+  { key: 'audit_logs', description: 'Organisation audit logs', enabled: true, enabledForPlans: ['free', 'pro', 'business'], rolloutPercentage: 100 },
   { key: 'file_attachments', description: 'Task file attachments', enabled: true, enabledForPlans: ['free', 'pro', 'business'], rolloutPercentage: 100 },
   { key: 'experimental', description: 'Experimental features', enabled: false, enabledForPlans: ['business'], rolloutPercentage: 0 },
 ];
